@@ -478,7 +478,7 @@ impl WorkerImpl {
                     (SharedString::from(file), ui::SlintFileCodeLine::default(), context_type)
                 }
                 NoteContextStore::Text(text) => (SharedString::from(text), ui::SlintFileCodeLine::default(), SlintContextType::Text),
-                NoteContextStore::FileAnchor {
+                NoteContextStore::FileCodeLine {
                     file,
                     diff_range,
                     codeline,
@@ -579,7 +579,7 @@ impl WorkerImpl {
     }
 
     fn update_file_line_cache(review: &mut Review, note_id: &NoteId, old_context: &NoteContextStore, new_context: &NoteContext) {
-        if let NoteContextStore::FileAnchor {
+        if let NoteContextStore::FileCodeLine {
             file: old_file,
             diff_range: _,
             codeline: _,
@@ -636,7 +636,7 @@ impl WorkerImpl {
             }
         };
         let update_ui_note_line_references = |note_id: &NoteId, old_context: &NoteContextStore, new_context: &NoteContext| {
-            if let NoteContextStore::FileAnchor {
+            if let NoteContextStore::FileCodeLine {
                 file: old_file,
                 codeline_number: old_line,
                 ..
@@ -688,7 +688,7 @@ impl WorkerImpl {
             NoteChangeType::Context(new_context) => {
                 let old_file_diff_id = match &old_context {
                     NoteContextStore::File(file) => review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string()),
-                    NoteContextStore::FileAnchor {
+                    NoteContextStore::FileCodeLine {
                         file,
                         diff_range: _,
                         codeline: _,
@@ -722,7 +722,7 @@ impl WorkerImpl {
                     NoteContext::General => repository_storage::NoteContextStore::General,
                     NoteContext::File(file) => repository_storage::NoteContextStore::File(PathBuf::from(&file)),
                     NoteContext::Text(text) => repository_storage::NoteContextStore::Text(text),
-                    NoteContext::FileCodeLine { line_content, line_number, .. } => repository_storage::NoteContextStore::FileAnchor {
+                    NoteContext::FileCodeLine { line_content, line_number, .. } => repository_storage::NoteContextStore::FileCodeLine {
                         file: resolved_file_path,
                         diff_range,
                         codeline: line_content,
@@ -858,7 +858,7 @@ impl WorkerImpl {
                         .remove_note_reference(repository_id.as_usize(), review_id.as_usize(), note_id.as_usize(), file_diff_id.as_usize());
                 }
             }
-            NoteContextStore::FileAnchor {
+            NoteContextStore::FileCodeLine {
                 file,
                 diff_range: _,
                 codeline: _,
@@ -966,7 +966,7 @@ impl WorkerImpl {
                 file: _,
                 line_content,
                 line_number,
-            } => repository_storage::NoteContextStore::FileAnchor {
+            } => repository_storage::NoteContextStore::FileCodeLine {
                 file: PathBuf::from(&file_line_context.file),
                 diff_range: review.diff_range().to_owned(),
                 codeline: line_content.to_owned(),

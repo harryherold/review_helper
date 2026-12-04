@@ -295,7 +295,7 @@ impl Review {
             .notes
             .iter()
             .filter_map(|(note_id, store)| match &store.context {
-                NoteContextStore::FileAnchor { file, codeline_number, .. } => {
+                NoteContextStore::FileCodeLine { file, codeline_number, .. } => {
                     let file_id = review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string())?;
                     Some((note_id.to_owned(), file_id, codeline_number.to_owned()))
                 }

@@ -68,7 +68,7 @@ pub enum NoteContextStore {
     General,
     Text(String),
     File(PathBuf),
-    FileAnchor {
+    FileCodeLine {
         file: PathBuf,
         diff_range: DiffRangeStore,
         codeline: String,

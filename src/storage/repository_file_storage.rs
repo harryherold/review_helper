@@ -338,7 +338,7 @@ fn parse_context(iter: &mut Peekable<Lines<'_>>) -> StorageResult<Option<NoteCon
             let end_commit = extract_context_value(iter.next(), "- End-Commit:")?;
             let end_commit = extract_backtick_value(end_commit)?;
 
-            return Ok(Some(storage::NoteContextStore::FileAnchor {
+            return Ok(Some(storage::NoteContextStore::FileCodeLine {
                 file: PathBuf::from(file),
                 diff_range: DiffRangeStore {
                     start: start_commit.to_string(),
@@ -404,7 +404,7 @@ fn save_notes(note_stores: &[&NoteStore], note_file: PathBuf) -> StorageResult<(
             General => None,
             Text(text) => Some(format!("    - Context: `{}`", text)),
             File(file) => Some(format!("    - File: `{}`", file.as_os_str().to_string_lossy())),
-            FileAnchor {
+            FileCodeLine {
                 file,
                 diff_range,
                 codeline,
