@@ -11,8 +11,11 @@ The tool provides following functionality:
 
 * Adding Git repositories and creating reviews
 * Determine changes based on two commits or against a working copy
-* File changes can be visualized using external tool like meld, vscode or what-ever-you-want-to-configure
-* Mark changed files and add notes to them
+* Inspect a selected file in an integrated diff view, with changes highlighted in the scrollbar
+* File changes can also be visualized using an external tool such as meld, vscode, or another configured editor
+* Mark changed files and add notes to them, including notes on individual lines in the file diff; drag and drop a line note to move it to another line, or copy it to another line
+* Detect notes whose file or line context disappears after re-diffing; review and repair their context in the notes view
+* Hide the review bar when it is not needed
 * Apply various filter, sort mechanisms in different views
 * Store review result based on text files (markdown, toml)
 

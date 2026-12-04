@@ -10,6 +10,7 @@ Thank you for your interest in contributing! This document gives an overview of 
   - [UI Layer](#ui-layer)
   - [Controller Layer](#controller-layer)
   - [Worker](#worker)
+  - [Git repository queries](#git-repository-queries)
   - [Model](#model)
   - [Storage](#storage)
   - [Repositories Cache](#repositories-cache)
@@ -70,12 +71,17 @@ The application follows a clear separation between UI, controller, worker and st
 │  ┌──────────┐  ┌─────────────┐  │
 │  │WorkerImpl│  │  UiUpdater  │  │
 │  └──────────┘  └─────────────┘  │
-└───────┬────────────────┬────────┘
-        │                │
-┌───────▼──────┐  ┌──────▼───────┐
-│  Repositories│  │   Storage    │
-│    (cache)   │  │ (file system)│
-└──────────────┘  └──────────────┘
+└───────┬───────────┬────────────┘
+        │           │
+┌───────▼──────┐ ┌──▼────────────┐
+│  Repositories│ │   Storage     │
+│    (cache)   │ │ (file system) │
+└───────┬──────┘ └───────────────┘
+        │ owns / uses
+┌───────▼──────────────┐
+│ GitRepo (git2)       │
+│ structured Git diffs │
+└──────────────────────┘
 ```
 
 ### UI Layer
@@ -112,6 +118,14 @@ The worker runs in a **dedicated background thread** and processes `WorkerMessag
 - **`ReviewHelperSettings`** — manages loading and saving the application configuration
 
 Errors that are recoverable (e.g. git command failed) are reported to the UI via `UiUpdater::report_error`. Errors that indicate a programming bug (e.g. an ID not found in the cache) cause a `panic!` with a `[BUG]` prefix, which is caught by the global panic hook and shown to the user as a native dialog before the application exits.
+
+### Git repository queries
+
+Located in `src/git_repo.rs`.
+
+`GitRepo` uses the `git2` crate for advanced repository queries that are not a good fit for invoking the Git command-line tool. Its file-scoped `diff` method returns added, removed, and context lines between a starting revision and either another revision or the working tree. It also handles untracked working-tree files.
+
+Use the existing Git command approach for operations it already supports; use `GitRepo` when a query requires repository-level access or structured diff lines. Errors are represented by `GitRepoError` so callers can handle Git and file I/O failures explicitly.
 
 ### Model
 

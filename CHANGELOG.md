@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- Integrated file diff view for inspecting a selected file, including added/removed line visualization and change markers in the scrollbar
+- Line-level notes in the file diff, with support for changing note context and moving or copying notes between lines
+- `GitRepo` helper using `git2` for structured, file-scoped diffs, including diffs against the working tree and untracked files
+- Option to hide the review bar
+
+### Changed
+- Notes can reference file and line identities; after re-diffing, notes whose file or line context no longer exists are marked as broken and can be repaired in the notes view
+- Updated README and contributing documentation for the file diff, note workflows, and `GitRepo`
+
 ## [v0.4]
 
 ### Added
