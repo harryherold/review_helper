@@ -5,10 +5,12 @@ import {
     SlintNoteIdParamters,
     SlintReviewIdParameters,
     SlintReviewCallbacks,
+    SlintContextType,
 } from "globals.slint";
 import { Style } from "style.slint";
-import { LineEdit } from "std-widgets.slint";
+import { LineEdit, Palette } from "std-widgets.slint";
 import { ToolButton } from "controls/tool_button.slint";
+import { RhCheckBox } from "rh_check_box.slint";
 
 export component FileNoteDelegate inherits HorizontalLayout {
     in property <SlintReviewIdParameters> review_id_parameters;
@@ -18,29 +20,36 @@ export component FileNoteDelegate inherits HorizontalLayout {
         note_id: note.id,
     };
     spacing: Style.size.big_spacing;
-    CheckBox {
+    cross-axis-alignment: center;
+
+    RhCheckBox {
+        accessible-name: note.text;
         checked: note.is_fixed;
         toggled => {
             SlintReviewCallbacks.change_note_is_done(root.note_id_parameters, !note.is_fixed);
         }
     }
-
-    LineEdit {
-        property <string> note_text: note.text;
-        changed note_text => {
-            self.text = note_text;
-        }
+    Rectangle {
+        border-color: Palette.border;
+        border-width: Style.size.border-width;
+        border-radius: Style.size.border-radius;
         height: Style.size.control_height;
-        text: note.text;
-        accepted(new_text) => {
-            SlintReviewCallbacks.change_note_text(root.note_id_parameters, new_text);
+        min-width: 0px;
+        horizontal-stretch: 1;
+
+        text := Text {
+            x: Style.size.padding;
+            vertical-alignment: center;
+            width: Math.max(0px, parent.width - 2 * Style.size.padding);
+            text: note.text;
+            wrap: no-wrap;
+            overflow: elide;
         }
     }
 
-    ToolButton {
-        source: @image-url("../assets/icons/delete.svg");
-        clicked => {
-            SlintReviewCallbacks.delete_note(root.note_id_parameters);
-        }
+    if note.context-type == SlintContextType.FileLineNumber: ToolButton {
+        height: Style.size.control_height;
+        source: @image-url("../assets/icons/line_note.svg");
+        text: note.file-line-context.line-number;
     }
 }

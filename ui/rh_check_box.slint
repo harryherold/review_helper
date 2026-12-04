@@ -1,0 +1,68 @@
+import { Palette } from "std-widgets.slint";
+import { Style } from "style.slint";
+
+export component RhCheckBox inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> is_enabled: true;
+    in property <string> accessible-name;
+    callback toggled();
+
+    accessible-role: checkbox;
+    accessible-label: root.accessible-name;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.is_enabled;
+    accessible-action-default => { root.request-toggle(); }
+    forward-focus: focus-scope;
+
+    function request-toggle() {
+        if (root.is_enabled) {
+            root.toggled();
+        }
+    }
+
+    background: Palette.control-background;
+    border-radius: Style.size.border_radius;
+    border-width: root.is_enabled && focus-scope.has-focus ? Style.size.spacing / 2 : Style.size.border_width;
+    border-color: root.is_enabled && focus-scope.has-focus ? Palette.selection-background : Palette.border;
+    width: Style.size.image_width + Style.size.spacing;
+    height: Style.size.image_width + Style.size.spacing;
+    states [
+        is_pressed when root.is_enabled && ta.pressed: {
+            background: Palette.alternate-background;
+        }
+    ]
+    Image {
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        width: Style.size.image_width;
+        states [
+            is_reviewed when root.checked: {
+                source: @image-url("../assets/icons/checked.svg");
+            }
+        ]
+        colorize: root.is_enabled ? Palette.foreground : Style.palette.disabled;
+    }
+
+    focus-scope := FocusScope {
+        enabled: root.is_enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Space) {
+                if (!event.repeat) {
+                    root.request-toggle();
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.is_enabled;
+        clicked => {
+            focus-scope.focus();
+            root.request-toggle();
+        }
+    }
+}

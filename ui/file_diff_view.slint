@@ -30,6 +30,7 @@ import {
 import { FileNoteDelegate } from "file_note_delegate.slint";
 import { ToolButton } from "controls/tool_button.slint";
 import { FileDiffWidget } from "file_diff_widget.slint";
+import { RhCheckBox } from "rh_check_box.slint";
 
 component FileDiffList inherits ListView {
     in property <int> selected_id;
@@ -77,39 +78,13 @@ component FileDiffList inherits ListView {
 
                         VerticalLayout {
                             alignment: center;
-                            Rectangle {
-                                background: Palette.control-background;
-                                border-radius: Style.size.border_radius;
-                                border-width: Style.size.border_width;
-                                border-color: Palette.border;
-                                width: Style.size.image_width + 4px;
-                                height: Style.size.image_width + 4px;
-                                states [
-                                    is_pressed when is_selected && ta.pressed: {
-                                        background: Palette.alternate-background;
-                                    }
-                                ]
-                                Image {
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: Style.size.image_width;
-                                    states [
-                                        is_reviewed when data.is_reviewed: {
-                                            source: @image-url("../assets/icons/checked.svg");
-                                        }
-                                    ]
-                                    colorize: is_selected ? Palette.foreground : Style.palette.disabled;
+                            RhCheckBox {
+                                checked: data.is_reviewed;
+                                is_enabled: is_selected;
+                                toggled => {
+                                    SlintReviewCallbacks.change_file_diff_is_reviewed(file_diff_id_parameter, !data.is_reviewed);
                                 }
 
-                                ta := TouchArea {
-                                    clicked => {
-                                        if !is_selected {
-                                            root.select_id(data.id);
-                                        } else {
-                                            SlintReviewCallbacks.change_file_diff_is_reviewed(file_diff_id_parameter, !data.is_reviewed);
-                                        }
-                                    }
-                                }
                             }
                         }
 
