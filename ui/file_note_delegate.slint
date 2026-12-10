@@ -1,6 +1,7 @@
 import { LineEdit, CheckBox, Button } from "std-widgets.slint";
 
 import {
+    SlintDiffLine,
     SlintNote,
     SlintNoteIdParamters,
     SlintReviewIdParameters,
@@ -15,6 +16,7 @@ import { RhCheckBox } from "rh_check_box.slint";
 export component FileNoteDelegate inherits HorizontalLayout {
     in property <SlintReviewIdParameters> review_id_parameters;
     in property <SlintNote> note;
+    in property <[SlintDiffLine]> diff_lines;
     private property <SlintNoteIdParamters> note_id_parameters: {
         review_id_parameters: root.review_id_parameters,
         note_id: note.id,
@@ -52,9 +54,17 @@ export component FileNoteDelegate inherits HorizontalLayout {
     if note.context-type == SlintContextType.FileLineNumber: ToolButton {
         height: Style.size.control_height;
         source: @image-url("../assets/icons/line_note.svg");
-        text: note.file-line-context.line-number;
+        private property <int> diff_row_index: note.file-line-context.line-number;
+        private property <int> display_line_number: {
+            if diff_row_index < 0 || diff_row_index >= root.diff_lines.length {
+                return -1;
+            }
+            let line = root.diff_lines[diff_row_index];
+            return line.new-line-no > 0 ? line.new-line-no : line.old-line-no;
+        };
+        text: display_line_number > 0 ? "\{display_line_number}" : @tr("Go to line");
         clicked => {
-            root.scroll_to_line(note.file-line-context.line-number);
+            root.scroll_to_line(diff_row_index);
         }
     }
 }

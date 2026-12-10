@@ -10,10 +10,17 @@ use crate::{
     worker::{WorkerChannel, WorkerMessage},
 };
 
+#[cfg(test)]
+#[path = "file_diff_scroll_test.rs"]
+mod tests;
+
 pub fn setup_file_diff_callbacks(app_window: &ui::AppWindow, worker_channel: WorkerChannel) {
+    app_window
+        .global::<ui::SlintFileDiffCallbacks>()
+        .on_diff_row_start(|note_rows, extra_edit_row, row| model_utils::diff_row_start(&note_rows, extra_edit_row, row as usize) as i32);
     app_window.global::<ui::SlintFileDiffCallbacks>().on_request_update_diff_model({
         let app_window_weak = app_window.as_weak();
-        move |ids, viewport_y, available_height| -> f32 {
+        move |ids, viewport_y, available_height, extra_edit_row| -> f32 {
             let app_window = unwrap_or_return!(app_window_weak.upgrade(), "Upgrade to AppWindow failed!", 0.0);
             let Some(review) = model_utils::get_slint_review(
                 &app_window,
@@ -29,7 +36,9 @@ pub fn setup_file_diff_callbacks(app_window: &ui::AppWindow, worker_channel: Wor
             };
 
             let buffered_lines = cast_model!(diff_lines.buffered_lines, SliceProxyModel<Rc<VecModel<ui::SlintDiffLine>>>);
-            let visible_start_y = model_utils::update_diff_model(&app_window, buffered_lines, viewport_y, available_height);
+            let line_height = app_window.global::<ui::Style>().get_size().file_diff_line_height;
+            let visible_start_y =
+                model_utils::update_diff_model(buffered_lines, &diff_lines.note_rows, extra_edit_row, line_height, viewport_y, available_height);
             if diff_lines.scroll_position != viewport_y {
                 diff_lines.scroll_position = viewport_y;
                 loaded_file_diffs.update(file_diff_id, diff_lines);
@@ -58,6 +67,7 @@ pub fn setup_file_diff_callbacks(app_window: &ui::AppWindow, worker_channel: Wor
                 let diff_lines = ui::SlintDiffLines {
                     max_chars_count: 0,
                     scroll_position: 0.0,
+                    note_rows: ModelRc::default(),
                     lines: lines.into(),
                     buffered_lines: lines_proxy.into(),
                     mini_map_segments: Rc::new(VecModel::default()).into(),
@@ -73,6 +83,10 @@ pub fn setup_file_diff_callbacks(app_window: &ui::AppWindow, worker_channel: Wor
             }
             loaded_file_diffs.id_to_index(ids.file_diff_id as usize).map(|v| v as i32).unwrap_or(-1)
         }
+    });
+    app_window.global::<ui::SlintFileDiffCallbacks>().on_loaded_diff_index(|file_id, loaded_diffs| {
+        let loaded_diffs = cast_model!(loaded_diffs, IdModel<ui::SlintDiffLines>);
+        loaded_diffs.id_to_index(file_id as usize).map(|row| row as i32).unwrap_or(-1)
     });
     app_window.global::<ui::SlintFileDiffCallbacks>().on_loaded_file_diffs_model({
         let app_window_weak = app_window.as_weak();

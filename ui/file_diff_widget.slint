@@ -124,6 +124,7 @@ component DiffLineView inherits VerticalLayout {
 
     if root.edited_index == model[root.model_index].line_id || root.note_index != -1: HorizontalLayout {
         alignment: start;
+        height: Style.size.file-diff-line-height;
 
         init => {
             if root.note_index == -1 {
@@ -373,29 +374,51 @@ export component FileDiffWidget inherits HorizontalLayout {
     };
     private property <bool> viewport_matches_file: root.viewport_ids == root.file_diff_id_parameter;
     private property <bool> viewport_ready: root.line_count > 0 && flickable.height > 0px;
-    private property <int> pending_scroll_file_id: -1;
+    private property <SlintFileDiffIdParamters> pending_scroll_ids;
     private property <int> pending_scroll_row: -1;
+    private property <[int]> note_rows: root.diff_lines.note_rows;
+    private property <int> extra_edit_row: root.viewport_matches_file && root.edited_index >= 0
+        && root.edited_index < root.line_count && root.diff_lines.lines[root.edited_index].note_id == -1
+        ? root.edited_index : -1;
 
-    init => { root.update_debounced(); }
-    changed file_diff_id_parameter => { root.update_debounced(); }
-    changed line_count => { root.update_debounced(); }
+    init => { root.schedule_viewport_update(); }
+    changed file_diff_id_parameter => {
+        if root.pending_scroll_ids != root.file_diff_id_parameter {
+            root.pending_scroll_row = -1;
+        }
+        root.schedule_viewport_update();
+    }
+    changed viewport_matches_file => {
+        // A quick A → B → A can coalesce the ID changes even if B's viewport was updated.
+        if !root.viewport_matches_file {
+            root.schedule_viewport_update();
+        }
+    }
+    changed line_count => { root.schedule_viewport_update(); }
+    changed note_rows => { root.schedule_viewport_update(); }
+    changed extra_edit_row => { root.schedule_viewport_update(); }
 
     public function prepare_file_change() {
         // Flush the old viewport before changing the file ID, even if its timer has not fired.
         if root.viewport_ready && root.viewport_matches_file && flickable.content-y != root.last_requested_y {
             root.update_diff_buffer();
         }
-        root.pending_scroll_file_id = -1;
+        root.pending_scroll_row = -1;
     }
 
-    public function scroll_to_line(file_id: int, row: int) {
-        root.pending_scroll_file_id = file_id;
+    public function scroll_to_line(ids: SlintFileDiffIdParamters, row: int) {
+        root.pending_scroll_ids = ids;
         root.pending_scroll_row = row;
-        if root.viewport_ready && root.file_diff_id_parameter.file_diff_id == file_id {
+        if root.viewport_ready && root.file_diff_id_parameter == ids {
             root.update_viewport();
         } else {
-            root.update_debounced();
+            root.schedule_viewport_update();
         }
+    }
+
+    pure function row_start_y(row: int) -> length {
+        return SlintFileDiffCallbacks.diff_row_start(root.note_rows, root.extra_edit_row, row)
+            * Style.size.file-diff-line-height;
     }
 
     function set_scroll_position(offset: length) {
@@ -411,7 +434,8 @@ export component FileDiffWidget inherits HorizontalLayout {
         root.visible-start-y = SlintFileDiffCallbacks.request_update_diff_model(
             root.file_diff_id_parameter,
             -flickable.content-y,
-            flickable.height);
+            flickable.height,
+            root.extra_edit_row);
     }
 
     function update_viewport() {
@@ -429,13 +453,13 @@ export component FileDiffWidget inherits HorizontalLayout {
             root.set_scroll_position(-flickable.content-y);
         }
 
-        if root.pending_scroll_file_id == root.file_diff_id_parameter.file_diff_id {
+        if root.pending_scroll_ids == root.file_diff_id_parameter {
             let row = root.pending_scroll_row;
             if row >= 0 && row < root.line_count {
-                root.set_scroll_position(row * Style.size.file-diff-line-height);
+                root.set_scroll_position(root.row_start_y(row));
             }
         }
-        root.pending_scroll_file_id = -1;
+        root.pending_scroll_row = -1;
         root.update_diff_buffer();
     }
 
@@ -448,26 +472,26 @@ export component FileDiffWidget inherits HorizontalLayout {
         }
     }
 
-    function update_debounced() {
+    function schedule_viewport_update() {
         scroll_throttle_timer.running = true;
     }
 
     flickable := Flickable {
-        content-height: root.diff_lines.lines.length * Style.size.file-diff-line-height;
+        content-height: root.row_start_y(root.line_count);
         content-width: root.text_width + line-number-view.width;
         mouse-drag-pan-enabled: false;
 
         changed content-y => {
             if self.content-y != root.last_requested_y {
-                root.update_debounced();
+                root.schedule_viewport_update();
             }
         }
         changed height => {
-            root.update_debounced();
+            root.schedule_viewport_update();
         }
 
         content := Rectangle {
-            visible: root.viewport_matches_file;
+            visible: root.viewport_matches_file && root.line_count > 0;
             x: 0;
             y: root.visible-start-y;
             width: 100%;
@@ -479,6 +503,7 @@ export component FileDiffWidget inherits HorizontalLayout {
 
                 for line[row] in root.diff_lines.buffered-lines: Rectangle {
                     property <int> line_note_id: root.diff_lines.lines[line.line-id].note-id;
+                    height: Style.size.file-diff-line-height * (line_note_id != -1 || root.edited_index == line.line_id ? 2 : 1);
 
                     private property <SlintNoteIdParamters> note_id_parameters: {
                         review_id_parameters: file_diff_id_parameter.review_id_parameters,

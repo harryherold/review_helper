@@ -457,18 +457,15 @@ impl UiUpdater {
         file_diff.referenced_notes
     }
 
-    fn clear_diff_lines(loaded_diffs: ModelRc<ui::SlintDiffLines>, deleted_file_diff_ids: &Vec<usize>) {
+    fn clear_diff_lines(loaded_diffs: ModelRc<ui::SlintDiffLines>, deleted_file_diff_ids: &[usize]) {
         let loaded_diffs = cast_model!(loaded_diffs, IdModel<ui::SlintDiffLines>);
-        deleted_file_diff_ids
-            .iter()
-            .filter_map(|deleted_file_diff_id| {
-                let diff_line = loaded_diffs.get(*deleted_file_diff_id)?;
-                Some(diff_line.lines)
-            })
-            .for_each(|lines| {
-                let lines_model = cast_model!(lines, VecModel<ui::SlintDiffLine>);
-                lines_model.clear();
-            });
+        for &file_id in deleted_file_diff_ids {
+            if let Some(mut diff) = loaded_diffs.get(file_id) {
+                cast_model!(diff.lines, VecModel<ui::SlintDiffLine>).clear();
+                diff.note_rows = ModelRc::default();
+                loaded_diffs.update(file_id, diff);
+            }
+        }
     }
 
     pub fn delete_note_context(review: &SlintReview, deleted_file_diff_ids: &Vec<usize>) {
@@ -516,15 +513,7 @@ impl UiUpdater {
             let review = model_utils::get_slint_review(&app_window, repository_id, review_id)
                 .unwrap_or_else(|| panic!("[BUG] RepositoryId {} ReviewId {} not found", repository_id, review_id));
             let loaded_diffs = cast_model!(review.loaded_file_diffs, IdModel<ui::SlintDiffLines>);
-            let diff = loaded_diffs
-                .get(file_diff_id)
-                .unwrap_or_else(|| panic!("[BUG] FileId {} not found in loaded file diffs!", file_diff_id));
-            let lines = cast_model!(diff.lines, VecModel<ui::SlintDiffLine>);
-            let mut line_data = lines
-                .row_data(line_number)
-                .unwrap_or_else(|| panic!("[BUG] Line {} not found in lines!", line_number));
-            line_data.note_id = note_id as i32;
-            lines.set_row_data(line_number, line_data);
+            model_utils::set_diff_line_note(loaded_diffs, file_diff_id, line_number, note_id as i32);
         });
     }
     pub fn remove_note_line_reference(&self, repository_id: usize, review_id: usize, file_diff_id: usize, line_number: usize) {
@@ -532,15 +521,7 @@ impl UiUpdater {
             let review = model_utils::get_slint_review(&app_window, repository_id, review_id)
                 .unwrap_or_else(|| panic!("[BUG] RepositoryId {} ReviewId {} not found", repository_id, review_id));
             let loaded_diffs = cast_model!(review.loaded_file_diffs, IdModel<ui::SlintDiffLines>);
-            let diff = loaded_diffs
-                .get(file_diff_id)
-                .unwrap_or_else(|| panic!("[BUG] FileId {} not found in loaded file diffs!", file_diff_id));
-            let lines = cast_model!(diff.lines, VecModel<ui::SlintDiffLine>);
-            let mut line_data = lines
-                .row_data(line_number)
-                .unwrap_or_else(|| panic!("[BUG] Line {} not found in lines!", line_number));
-            line_data.note_id = -1;
-            lines.set_row_data(line_number, line_data);
+            model_utils::set_diff_line_note(loaded_diffs, file_diff_id, line_number, -1);
         });
     }
     pub fn update_notes_with_deleted_file_context(&self, repository_id: usize, review_id: usize, note_ids: HashSet<usize>) {
@@ -580,6 +561,8 @@ impl UiUpdater {
                 None => 0,
             };
 
+            let note_rows = lines.iter().enumerate().filter(|(_, line)| line.note_id != -1).map(|(row, _)| row as i32);
+            diff_lines.note_rows = Rc::new(VecModel::from_iter(note_rows)).into();
             let lines_model = cast_model!(diff_lines.lines, VecModel<ui::SlintDiffLine>);
             lines_model.set_vec(lines);
 
@@ -716,17 +699,7 @@ impl UiUpdater {
                 && note.file_line_context.line_number != -1
             {
                 let diff_model = cast_model!(review.loaded_file_diffs, IdModel<ui::SlintDiffLines>);
-                let diff_lines = diff_model
-                    .get(file_diff_id)
-                    .unwrap_or_else(|| panic!("[BUG] Could not find diff lines of file {}", file_diff_id));
-
-                let lines_model = cast_model!(diff_lines.lines, VecModel<ui::SlintDiffLine>);
-                let mut diff_line = lines_model
-                    .row_data(note.file_line_context.line_number as usize)
-                    .unwrap_or_else(|| panic!("[BUG] Could not find diff line {}", note.file_line_context.line_number));
-
-                diff_line.note_id = note.id;
-                lines_model.set_row_data(note.file_line_context.line_number as usize, diff_line);
+                model_utils::set_diff_line_note(diff_model, file_diff_id, note.file_line_context.line_number as usize, note.id);
             }
 
             let note_id = note.id as usize;

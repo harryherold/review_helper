@@ -13,6 +13,8 @@ import {
 import { Style } from "style.slint";
 import {
     SlintNote,
+    SlintDiffLine,
+    SlintDiffLines,
     SlintFileDiff,
     SlintFileDiffIdParamters,
     SlintReviewIdParameters,
@@ -42,6 +44,7 @@ component FileDiffList inherits ListView {
     callback scroll_to_line(file_id: int, row: int);
 
     private property <int> extended_file_id: -1;
+    private property <[SlintDiffLines]> loaded_file_diffs: SlintFileDiffCallbacks.loaded_file_diffs_model(root.review_id_parameters);
 
     vertical-scrollbar-policy: always-off;
     for data[idx] in root.file_diff_model: Rectangle {
@@ -155,6 +158,14 @@ component FileDiffList inherits ListView {
                 }
 
                 if root.extended_file_id == data.id: VerticalBox {
+                    private property <[SlintDiffLine]> diff_lines: {
+                        if root.loaded_file_diffs.length == 0 {
+                            return [];
+                        }
+                        let index = SlintFileDiffCallbacks.loaded_diff_index(data.id, root.loaded_file_diffs);
+                        return index >= 0 ? root.loaded_file_diffs[index].lines : [];
+                    };
+
                     LineEdit {
                         height: Style.size.control_height;
                         placeholder-text: @tr("Add comment here...");
@@ -169,6 +180,7 @@ component FileDiffList inherits ListView {
 
                         review_id_parameters: root.review_id_parameters;
                         note: root.notes_model[note_index];
+                        diff_lines: parent.diff_lines;
                         scroll_to_line(row) => {
                             root.scroll_to_line(data.id, row);
                         }
@@ -296,7 +308,10 @@ export component FileDiffView inherits VerticalLayout {
             }
             scroll_to_line(file_id, row) => {
                 root.select_file(file_id);
-                diff_widget.scroll_to_line(file_id, row);
+                diff_widget.scroll_to_line({
+                    review_id_parameters: root.review_id_parameters,
+                    file_diff_id: file_id,
+                }, row);
             }
         }
 

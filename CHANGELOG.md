@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Added
 - Integrated file diff view for inspecting a selected file, including added/removed line visualization and change markers in the scrollbar
 - Line-level notes in the file diff, with support for changing note context and moving or copying notes between lines
+- Jump from a line note to its row in the diff
+- Restore the vertical scroll position of each loaded file diff while the app is open
 - `GitRepo` helper using `git2` for structured, file-scoped diffs, including diffs against the working tree and untracked files
 - Option to hide the review bar
 

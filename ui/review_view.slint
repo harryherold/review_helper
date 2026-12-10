@@ -26,11 +26,6 @@ import { FileDiffSetupView } from "file_diff_setup_view.slint";
 import { FileDiffView } from "file_diff_view.slint";
 import { NotesView } from "notes_view.slint";
 
-component NotesDeletedFileContextPopup inherits PopupWindow {
-    in property <[SlintNote]> notes_deleted_context_model;
-}
-
-
 export component ReviewView inherits Rectangle {
     in property <SlintReviewIdParameters> review_id_parameters;
     in-out property <[SlintReview]> review_model;
