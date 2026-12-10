@@ -13,11 +13,28 @@ use crate::{
 pub fn setup_file_diff_callbacks(app_window: &ui::AppWindow, worker_channel: WorkerChannel) {
     app_window.global::<ui::SlintFileDiffCallbacks>().on_request_update_diff_model({
         let app_window_weak = app_window.as_weak();
-        move |buffered_lines, viewport_y, available_height| -> f32 {
+        move |ids, viewport_y, available_height| -> f32 {
             let app_window = unwrap_or_return!(app_window_weak.upgrade(), "Upgrade to AppWindow failed!", 0.0);
+            let Some(review) = model_utils::get_slint_review(
+                &app_window,
+                ids.review_id_parameters.repository_id as usize,
+                ids.review_id_parameters.review_id as usize,
+            ) else {
+                return 0.0;
+            };
+            let loaded_file_diffs = cast_model!(review.loaded_file_diffs, IdModel<ui::SlintDiffLines>);
+            let file_diff_id = ids.file_diff_id as usize;
+            let Some(mut diff_lines) = loaded_file_diffs.get(file_diff_id) else {
+                return 0.0;
+            };
 
-            let buffered_lines = cast_model!(buffered_lines, SliceProxyModel<Rc<VecModel<ui::SlintDiffLine>>>);
-            model_utils::update_diff_model(&app_window, buffered_lines, viewport_y, available_height)
+            let buffered_lines = cast_model!(diff_lines.buffered_lines, SliceProxyModel<Rc<VecModel<ui::SlintDiffLine>>>);
+            let visible_start_y = model_utils::update_diff_model(&app_window, buffered_lines, viewport_y, available_height);
+            if diff_lines.scroll_position != viewport_y {
+                diff_lines.scroll_position = viewport_y;
+                loaded_file_diffs.update(file_diff_id, diff_lines);
+            }
+            visible_start_y
         }
     });
     app_window.global::<ui::SlintFileDiffCallbacks>().on_create_or_get_diff_model_entry({
@@ -40,6 +57,7 @@ pub fn setup_file_diff_callbacks(app_window: &ui::AppWindow, worker_channel: Wor
 
                 let diff_lines = ui::SlintDiffLines {
                     max_chars_count: 0,
+                    scroll_position: 0.0,
                     lines: lines.into(),
                     buffered_lines: lines_proxy.into(),
                     mini_map_segments: Rc::new(VecModel::default()).into(),

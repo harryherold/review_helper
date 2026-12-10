@@ -185,6 +185,11 @@ component MiniMap inherits Rectangle {
 
     width: Style.size.scroll-bar-width;
 
+    private property <length> scroll-pad-height: Math.clamp(
+        root.height * root.visible-height / Math.max(root.flickable-content-height, 1px),
+        Math.min(20px, root.height), root.height);
+    private property <length> scroll-pad-travel: root.height - root.scroll-pad-height;
+
     VerticalLayout {
         spacing: 0px;
         padding: 0px;
@@ -198,14 +203,13 @@ component MiniMap inherits Rectangle {
         }
     }
 
-    scroll-pad := Rectangle {
+    if root.flickable-content-height > root.visible-height && root.scroll-pad-travel > 0px: Rectangle {
         private property <bool> is_pressed: false;
-        private property <length> min-rect-height: 20px;
 
         z: 1000;
-        y: root.scroll-fraction() * (root.height - self.height);
+        y: root.scroll-fraction() * root.scroll-pad-travel;
 
-        height: Math.max(min-rect-height, root.visible-height * (root.visible-height / Math.max(root.flickable-content-height, 1px)));
+        height: root.scroll-pad-height;
         width: parent.width;
         background: Palette.background;
         opacity: tar.has-hover || is_pressed ? 0.7 : 0.5;
@@ -223,11 +227,10 @@ component MiniMap inherits Rectangle {
             moved => {
                 if is_pressed {
                     let new_y = Math.clamp(
-                            scroll-pad.y + (self.mouse-y - self.pressed-y),
+                            parent.y + (self.mouse-y - self.pressed-y),
                             0px,
-                            root.height - scroll-pad.height);
-                    let fraction = new_y / (root.height - scroll-pad.height);
-                    root.set_scroll_fraction(fraction);
+                            root.scroll-pad-travel);
+                    root.set_scroll_fraction(new_y / root.scroll-pad-travel);
                 }
             }
         }
@@ -235,10 +238,11 @@ component MiniMap inherits Rectangle {
 
     ta := TouchArea {
         clicked => {
-            // center pad under cursor
-            let target_y = self.pressed-y - scroll-pad.height / 2;
-            let fraction = target_y / (root.height - scroll-pad.height);
-            root.set_scroll_fraction(fraction);
+            if root.flickable-content-height > root.visible-height && root.scroll-pad-travel > 0px {
+                // Center the thumb under the cursor.
+                let target_y = self.pressed-y - root.scroll-pad-height / 2;
+                root.set_scroll_fraction(target_y / root.scroll-pad-travel);
+            }
         }
         scroll-event(event) => {
             if event.delta-y != 0 {
@@ -354,35 +358,93 @@ export component FileDiffWidget inherits HorizontalLayout {
     in property <int> diff_model_index;
     in property <SlintFileDiffIdParamters> file_diff_id_parameter; // TODO refactor
     private property <[SlintDiffLines]> loaded_file_diffs: SlintFileDiffCallbacks.loaded_file_diffs_model(file_diff_id_parameter.review-id-parameters); // TODO refactor
-    private property <SlintDiffLines> diff_lines: loaded_file_diffs[diff_model_index]; // TODO refactor
+    private property <SlintDiffLines> empty_diff;
+    private property <SlintDiffLines> diff_lines: diff_model_index == -1 ? empty_diff : loaded_file_diffs[diff_model_index];
     private property <int> line_count: diff_lines.lines.length;
-    private property <int> selected_index: -1;
     private property <length> text_width: Math.max(1, root.diff_lines.max_chars_count) * Style.font.code-font-size * 0.62 + 10px;
     private property <length> visible-start-y: 0;
     private property <int> edited_index: -1;
     private property <length> last_requested_y: -1px;
     private property <[SlintNote]> note_model: SlintNoteCallbacks.note_source_model(root.file_diff_id_parameter.review_id_parameters);
 
-    changed line_count => {
-        if line_count > 0 {
-            update_debounced();
+    private property <SlintFileDiffIdParamters> viewport_ids: {
+        review_id_parameters: { repository_id: -1, review_id: -1 },
+        file_diff_id: -1,
+    };
+    private property <bool> viewport_matches_file: root.viewport_ids == root.file_diff_id_parameter;
+    private property <bool> viewport_ready: root.line_count > 0 && flickable.height > 0px;
+    private property <int> pending_scroll_file_id: -1;
+    private property <int> pending_scroll_row: -1;
+
+    init => { root.update_debounced(); }
+    changed file_diff_id_parameter => { root.update_debounced(); }
+    changed line_count => { root.update_debounced(); }
+
+    public function prepare_file_change() {
+        // Flush the old viewport before changing the file ID, even if its timer has not fired.
+        if root.viewport_ready && root.viewport_matches_file && flickable.content-y != root.last_requested_y {
+            root.update_diff_buffer();
         }
-        else {
-            root.visible-start-y = 0px;
+        root.pending_scroll_file_id = -1;
+    }
+
+    public function scroll_to_line(file_id: int, row: int) {
+        root.pending_scroll_file_id = file_id;
+        root.pending_scroll_row = row;
+        if root.viewport_ready && root.file_diff_id_parameter.file_diff_id == file_id {
+            root.update_viewport();
+        } else {
+            root.update_debounced();
         }
+    }
+
+    function set_scroll_position(offset: length) {
+        let max_scroll = Math.max(0px, flickable.content-height - flickable.height);
+        let y = -Math.clamp(offset, 0px, max_scroll);
+        if flickable.content-y != y {
+            flickable.content-y = y;
+        }
+    }
+
+    function update_diff_buffer() {
+        root.last_requested_y = flickable.content-y;
+        root.visible-start-y = SlintFileDiffCallbacks.request_update_diff_model(
+            root.file_diff_id_parameter,
+            -flickable.content-y,
+            flickable.height);
+    }
+
+    function update_viewport() {
+        if !root.viewport_ready {
+            root.viewport_ids.file_diff_id = -1;
+            return;
+        }
+
+        // The reused Flickable still holds the old file's offset until this restore.
+        if !root.viewport_matches_file {
+            root.edited_index = -1;
+            root.set_scroll_position(root.diff_lines.scroll_position);
+            root.viewport_ids = root.file_diff_id_parameter;
+        } else {
+            root.set_scroll_position(-flickable.content-y);
+        }
+
+        if root.pending_scroll_file_id == root.file_diff_id_parameter.file_diff_id {
+            let row = root.pending_scroll_row;
+            if row >= 0 && row < root.line_count {
+                root.set_scroll_position(row * Style.size.file-diff-line-height);
+            }
+        }
+        root.pending_scroll_file_id = -1;
+        root.update_diff_buffer();
     }
 
     scroll_throttle_timer := Timer {
         interval: 16ms;
         running: false;
         triggered => {
-            scroll_throttle_timer.running = false;
-            root.last_requested_y = flickable.content-y;
-
-            root.visible-start-y = SlintFileDiffCallbacks.request_update_diff_model(
-                root.diff_lines.buffered-lines,
-                -flickable.content-y,
-                flickable.height);
+            self.running = false;
+            root.update_viewport();
         }
     }
 
@@ -396,15 +458,16 @@ export component FileDiffWidget inherits HorizontalLayout {
         mouse-drag-pan-enabled: false;
 
         changed content-y => {
-            if Math.abs(self.content-y - root.last_requested_y) > 2px {
-                update_debounced();
+            if self.content-y != root.last_requested_y {
+                root.update_debounced();
             }
         }
         changed height => {
-            update_debounced();
+            root.update_debounced();
         }
 
         content := Rectangle {
+            visible: root.viewport_matches_file;
             x: 0;
             y: root.visible-start-y;
             width: 100%;
@@ -462,25 +525,16 @@ export component FileDiffWidget inherits HorizontalLayout {
         }
     }
 
-    MiniMap {
+    if root.line_count > 0: MiniMap {
         mini-map-segments: root.diff_lines.mini-map-segments;
         flickable-content-y: flickable.content-y;
         flickable-content-height: flickable.content-height;
         visible-height: flickable.height;
         set-scroll-fraction(fraction) => {
-            let f = Math.clamp(fraction, 0.0, 1.0);
-            if flickable.content-height <= flickable.height {
-                flickable.content-y = 0;
-            } else {
-                flickable.content-y = -f * (flickable.content-height - flickable.height);
-            }
+            root.set_scroll_position(fraction * (flickable.content-height - flickable.height));
         }
         scroll-by(delta) => {
-            if flickable.content-height <= flickable.height {
-                return;
-            }
-            let max_scroll = flickable.content-height - flickable.height;
-            flickable.content-y = Math.clamp(flickable.content-y + delta, -max_scroll, 0px);
+            root.set_scroll_position(-flickable.content-y - delta);
         }
     }
 }

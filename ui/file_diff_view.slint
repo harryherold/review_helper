@@ -39,9 +39,10 @@ component FileDiffList inherits ListView {
     in property <[SlintNote]> notes_model;
 
     callback select_id(int);
+    callback scroll_to_line(file_id: int, row: int);
+
     private property <int> extended_file_id: -1;
 
-    // horizontal-scrollbar-policy: always-off;
     vertical-scrollbar-policy: always-off;
     for data[idx] in root.file_diff_model: Rectangle {
         private property <bool> is_selected: root.selected_id == data.id;
@@ -168,6 +169,9 @@ component FileDiffList inherits ListView {
 
                         review_id_parameters: root.review_id_parameters;
                         note: root.notes_model[note_index];
+                        scroll_to_line(row) => {
+                            root.scroll_to_line(data.id, row);
+                        }
                     }
                 }
             }
@@ -175,23 +179,6 @@ component FileDiffList inherits ListView {
     }
 }
 
-export component IdReloadGate {
-    in property <int> id: -1;
-    out property <int> active-id: root.id;
-
-    horizontal-stretch: 0;
-    vertical-stretch: 0;
-    width: 0px;
-    height: 0px;
-
-    changed id => {
-        root.active-id = id;
-    }
-
-    public function prepare-reload() {
-        root.active-id = -1;
-    }
-}
 
 export component FileDiffView inherits VerticalLayout {
     in property <SlintReviewIdParameters> review_id_parameters;
@@ -202,17 +189,19 @@ export component FileDiffView inherits VerticalLayout {
     private property <[SlintFileDiff]> file_diff_model:
         SlintReviewCallbacks.file_diff_ui_model(root.review_id_parameters);
 
-    private property <bool> selection-valid:
-        root.active_file_diff_id == -1
-        || SlintReviewCallbacks.exists_file_diff({
-        review_id_parameters: root.review_id_parameters,
-        file_diff_id: root.active_file_diff_id,
-    });
+    private property <int> selected_file_id: root.active_file_diff_id != -1
+        && SlintReviewCallbacks.exists_file_diff({
+            review_id_parameters: root.review_id_parameters,
+            file_diff_id: root.active_file_diff_id,
+        }) ? root.active_file_diff_id : -1;
 
     spacing: Style.size.spacing;
 
-    id_reload_gate := IdReloadGate {
-        id: root.selection-valid ? root.active_file_diff_id : -1;
+    function select_file(id: int) {
+        if id != root.selected_file_id {
+            diff_widget.prepare_file_change();
+            root.set_active_file_diff_id(id);
+        }
     }
 
     HorizontalLayout {
@@ -298,15 +287,16 @@ export component FileDiffView inherits VerticalLayout {
 
         FileDiffList {
             width: root.split-ratio * (parent.width - root.handle-width);
-            selected_id: id_reload_gate.id;
+            selected_id: root.selected_file_id;
             review_id_parameters: root.review_id_parameters;
             file_diff_model: root.file_diff_model;
             notes_model: root.notes_model;
             select_id(id) => {
-                if id != self.selected_id {
-                    id_reload_gate.prepare-reload();
-                    root.set_active_file_diff_id(id);
-                }
+                root.select_file(id);
+            }
+            scroll_to_line(file_id, row) => {
+                root.select_file(file_id);
+                diff_widget.scroll_to_line(file_id, row);
             }
         }
 
@@ -334,23 +324,23 @@ export component FileDiffView inherits VerticalLayout {
         }
 
         Rectangle {
-            private property <int> diff_model_index: {
-                if root.active_file_diff_id == -1 {
-                    return -1;
-                }
-                let file_diff_id_parameter = {
-                    review_id_parameters: root.review_id_parameters,
-                    file_diff_id: root.active_file_diff_id,
-                };
-                return SlintFileDiffCallbacks.create_or_get_diff_model_entry(file_diff_id_parameter);
-            }
+            private property <SlintFileDiffIdParamters> diff_ids: {
+                review_id_parameters: root.review_id_parameters,
+                file_diff_id: root.selected_file_id,
+            };
+            private property <int> diff_model_index: root.selected_file_id == -1
+                ? -1 : SlintFileDiffCallbacks.create_or_get_diff_model_entry(diff_ids);
 
-            if root.active_file_diff_id != -1 && diff_model_index != -1: FileDiffWidget {
+            visible: diff_model_index != -1;
+
+            diff_widget := FileDiffWidget {
+                // Fill the pane without contributing the minimap's size constraints to the split layout.
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
                 diff_model_index: parent.diff_model_index;
-                file_diff_id_parameter: {
-                    review_id_parameters: root.review_id_parameters,
-                    file_diff_id: root.active_file_diff_id,
-                };
+                file_diff_id_parameter: parent.diff_ids;
             }
         }
     }

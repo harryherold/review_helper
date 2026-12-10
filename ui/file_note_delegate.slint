@@ -19,6 +19,8 @@ export component FileNoteDelegate inherits HorizontalLayout {
         review_id_parameters: root.review_id_parameters,
         note_id: note.id,
     };
+    callback scroll_to_line(row: int);
+
     spacing: Style.size.big_spacing;
     cross-axis-alignment: center;
 
@@ -51,5 +53,8 @@ export component FileNoteDelegate inherits HorizontalLayout {
         height: Style.size.control_height;
         source: @image-url("../assets/icons/line_note.svg");
         text: note.file-line-context.line-number;
+        clicked => {
+            root.scroll_to_line(note.file-line-context.line-number);
+        }
     }
 }

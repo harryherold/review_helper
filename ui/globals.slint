@@ -154,6 +154,7 @@ export struct SlintMiniMapSegment {
 // TODO rename to SlintFileDiff
 export struct SlintDiffLines {
         max_chars_count: int,
+        scroll_position: length,
         lines: [SlintDiffLine],
         buffered_lines: [SlintDiffLine],
         mini_map_segments: [SlintMiniMapSegment],
@@ -232,7 +233,7 @@ export global SlintFileDiffs {
     }
 
 export global SlintFileDiffCallbacks {
-        pure callback request_update_diff_model(buffered_lines: [SlintDiffLine], viewport_y: length, available_height: length) -> length;
+        callback request_update_diff_model(ids: SlintFileDiffIdParamters, viewport_y: length, available_height: length) -> length;
         pure callback create_or_get_diff_model_entry(SlintFileDiffIdParamters) -> int;
         pure callback loaded_file_diffs_model(SlintReviewIdParameters) -> [SlintDiffLines];
     }
