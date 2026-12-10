@@ -67,12 +67,16 @@ pub struct FileDiffStore {
 pub enum NoteContextStore {
     General,
     Text(String),
-    File(PathBuf),
+    File {
+        file: PathBuf,
+        needs_reanchor: bool,
+    },
     FileCodeLine {
         file: PathBuf,
         diff_range: DiffRangeStore,
         codeline: String,
         codeline_number: u32,
+        needs_reanchor: bool,
     },
 }
 
@@ -110,6 +114,8 @@ pub enum StorageError {
     Deserialize(String),
     #[error("Parse int error occured: {0}")]
     ParseInt(#[from] std::num::ParseIntError),
+    #[error("Parse bool error occured: {0}")]
+    ParseBool(#[from] std::str::ParseBoolError),
 }
 
 pub type StorageResult<T> = Result<T, StorageError>;

@@ -277,6 +277,13 @@ impl ReviewHelperStorage for ReviewHelperFileStorage {
         Ok(())
     }
 }
+fn extract_simple_value(text: &str) -> StorageResult<bool> {
+    let text_bool = text
+        .split_once(":")
+        .map(|(_, right)| right)
+        .ok_or(StorageError::Deserialize("Could not parse context!".to_string()))?;
+    Ok(text_bool.parse::<bool>()?)
+}
 
 fn extract_backtick_value(text: &str) -> StorageResult<&str> {
     text.split_once("`")
@@ -315,6 +322,9 @@ fn parse_context(iter: &mut Peekable<Lines<'_>>) -> StorageResult<Option<NoteCon
         {
             let file = extract_backtick_value(context_data)?;
 
+            let needs_reanchor = extract_context_value(iter.next(), "- Needs-Reanchor:")?;
+            let needs_reanchor = extract_simple_value(needs_reanchor)?;
+
             let line_number = extract_context_value(iter.next(), "- Code-Line:")?;
             let line_number = extract_backtick_value(line_number)?.parse::<u32>()?;
 
@@ -346,10 +356,16 @@ fn parse_context(iter: &mut Peekable<Lines<'_>>) -> StorageResult<Option<NoteCon
                 },
                 codeline: code.join("\n"),
                 codeline_number: line_number,
+                needs_reanchor,
             }));
         } else if context_data.contains("- File:") {
             let file = extract_backtick_value(context_data)?;
-            return Ok(Some(storage::NoteContextStore::File(PathBuf::from(file))));
+            let needs_reanchor = extract_context_value(iter.next(), "- Needs-Reanchor:")?;
+            let needs_reanchor = extract_simple_value(needs_reanchor)?;
+            return Ok(Some(storage::NoteContextStore::File {
+                file: PathBuf::from(file),
+                needs_reanchor,
+            }));
         }
     }
     Ok(None)
@@ -403,14 +419,20 @@ fn save_notes(note_stores: &[&NoteStore], note_file: PathBuf) -> StorageResult<(
         let context_text = match &item.context {
             General => None,
             Text(text) => Some(format!("    - Context: `{}`", text)),
-            File(file) => Some(format!("    - File: `{}`", file.as_os_str().to_string_lossy())),
+            File { file, needs_reanchor } => {
+                let mut text_parts = vec![format!("    - File: `{}`", file.as_os_str().to_string_lossy())];
+                text_parts.push(format!("    - Needs-Reanchor: {}", *needs_reanchor).to_string());
+                Some(text_parts.join("\n"))
+            }
             FileCodeLine {
                 file,
                 diff_range,
                 codeline,
                 codeline_number,
+                needs_reanchor,
             } => {
                 let mut anchor_text_parts = vec![format!("    - File: `{}`", file.as_os_str().to_string_lossy())];
+                anchor_text_parts.push(format!("    - Needs-Reanchor: {}", *needs_reanchor).to_string());
                 anchor_text_parts.push(format!("    - Code-Line: `{}`", codeline_number));
                 anchor_text_parts.push("    - Code:".to_string());
                 anchor_text_parts.push("```".to_string());
