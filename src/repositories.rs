@@ -100,6 +100,21 @@ impl Notes {
         self.id_note_map.insert(id.clone(), store);
         id
     }
+    pub fn invalidate_file_context<'a>(&mut self, note_ids: impl IntoIterator<Item = &'a usize>) {
+        for &note_id in note_ids {
+            let note_id = NoteId::from(note_id);
+            let note = self
+                .id_note_map
+                .get_mut(&note_id)
+                .unwrap_or_else(|| panic!("[BUG] Could not find note id {}!", note_id));
+            if let NoteContextStore::File { file, needs_reanchor, .. } = &mut note.context {
+                println!("set invalid for {:?}", file);
+                *needs_reanchor = true;
+            } else if let NoteContextStore::FileCodeLine { needs_reanchor, .. } = &mut note.context {
+                *needs_reanchor = true;
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -118,7 +133,7 @@ pub struct FileDiffs {
 #[derive(Default, Clone)]
 pub struct UpdateResult {
     pub deleted_file_diff_ids: Vec<usize>,
-    pub orphan_note_ids: HashSet<usize>,
+    pub deleted_files: HashSet<PathBuf>,
 }
 
 impl FileDiffs {
@@ -159,14 +174,14 @@ impl FileDiffs {
         let file_diff = self
             .id_store_map
             .get_mut(file_diff_id)
-            .unwrap_or_else(|| panic!("Could not find file diff id {}!", file_diff_id));
+            .unwrap_or_else(|| panic!("[BUG] Could not find file diff id {}!", file_diff_id));
         file_diff.line_note_map.remove(line_number)
     }
     pub fn add_file_line_note(&mut self, file_diff_id: &FileDiffId, line_number: u32, note_id: NoteId) {
         let file_diff = self
             .id_store_map
             .get_mut(file_diff_id)
-            .unwrap_or_else(|| panic!("Could not find file diff id {}!", file_diff_id));
+            .unwrap_or_else(|| panic!("[BUG] Could not find file diff id {}!", file_diff_id));
         file_diff.line_note_map.insert(line_number, note_id);
     }
     pub fn update_file_diffs(&mut self, new_file_keys: HashSet<String>) -> UpdateResult {
@@ -204,7 +219,7 @@ impl FileDiffs {
                 let file_diff_id = self
                     .file_id_map
                     .get(deleted_file)
-                    .unwrap_or_else(|| panic!("Could not find file {}!", deleted_file));
+                    .unwrap_or_else(|| panic!("[BUG] Could not find file {}!", deleted_file));
                 let file_diff = self
                     .id_store_map
                     .get(file_diff_id)
@@ -246,7 +261,7 @@ impl FileDiffs {
     }
     fn allocate_file_diff_id(&mut self) -> FileDiffId {
         if !self.last_file_diff_id.is_next_id_valid() {
-            eprintln!("Too many file diff ids allocated");
+            eprintln!("[BUG] Too many file diff ids allocated");
             std::process::abort();
         }
         self.last_file_diff_id.increment();
@@ -284,18 +299,37 @@ pub struct Review {
 }
 
 impl Review {
-    pub fn new(store: ReviewStore, name: ReviewName) -> Self {
+    pub fn new(mut store: ReviewStore, name: ReviewName) -> Self {
         let mut review = Review { name, ..Default::default() };
         review.diff_range = store.diff_range;
 
         review.file_diffs = FileDiffs::new(store.file_diff_list);
+
+        store.notes.iter_mut().for_each(|note| match &mut note.context {
+            NoteContextStore::File { file, needs_reanchor } if !*needs_reanchor => {
+                if !review.file_diffs.file_id_map.contains_key(&file.to_string_lossy().to_string()) {
+                    *needs_reanchor = true;
+                }
+            }
+            NoteContextStore::FileCodeLine { file, needs_reanchor, .. } if !*needs_reanchor => {
+                if !review.file_diffs.file_id_map.contains_key(&file.to_string_lossy().to_string()) {
+                    *needs_reanchor = true;
+                }
+            }
+            _ => {}
+        });
 
         review.notes = Notes::new(store.notes);
         review
             .notes
             .iter()
             .filter_map(|(note_id, store)| match &store.context {
-                NoteContextStore::FileCodeLine { file, codeline_number, .. } => {
+                NoteContextStore::FileCodeLine {
+                    file,
+                    codeline_number,
+                    needs_reanchor,
+                    ..
+                } if !*needs_reanchor => {
                     let file_id = review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string())?;
                     Some((note_id.to_owned(), file_id, codeline_number.to_owned()))
                 }
@@ -306,7 +340,7 @@ impl Review {
                     .file_diffs
                     .id_store_map
                     .get_mut(file_id)
-                    .unwrap_or_else(|| panic!("Could not find file diff of id {}", file_id));
+                    .unwrap_or_else(|| panic!("[BUG] Could not find file diff of id {}", file_id));
 
                 file_diff.line_note_map.insert(codeline_number, note_id);
             });
@@ -395,7 +429,7 @@ impl Reviews {
     }
     fn allocate_review_id(&mut self) -> ReviewId {
         if !self.last_review_id.is_next_id_valid() {
-            eprintln!("Too many review ids allocated");
+            eprintln!("[BUG] Too many review ids allocated");
             std::process::abort();
         }
         self.last_review_id.increment();
@@ -485,7 +519,7 @@ impl Repositories {
     }
     fn allocate_repository_id(&mut self) -> RepositoryId {
         if !self.last_repository_id.is_next_id_valid() {
-            eprintln!("Too many repository ids allocated");
+            eprintln!("[BUG] Too many repository ids allocated");
             std::process::abort();
         }
         self.last_repository_id.increment();

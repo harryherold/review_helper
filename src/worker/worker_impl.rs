@@ -468,9 +468,9 @@ impl WorkerImpl {
         review.notes.iter().for_each(|id_store_tuple| {
             let (text_context, file_line_context, context_type) = match &id_store_tuple.1.context {
                 NoteContextStore::General => (SharedString::new(), ui::SlintFileCodeLine::default(), SlintContextType::General),
-                NoteContextStore::File(file) => {
+                NoteContextStore::File { file, needs_reanchor } => {
                     let file = file.to_string_lossy().to_string();
-                    let context_type = if review.file_diffs.file_id_map.contains_key(&file) {
+                    let context_type = if *needs_reanchor {
                         SlintContextType::File
                     } else {
                         SlintContextType::DeletedFile
@@ -483,9 +483,10 @@ impl WorkerImpl {
                     diff_range,
                     codeline,
                     codeline_number,
+                    needs_reanchor,
                 } => {
                     let file = file.to_string_lossy().to_string();
-                    let context_type = if review.file_diffs.file_id_map.contains_key(&file) {
+                    let context_type = if *needs_reanchor {
                         SlintContextType::FileLineNumber
                     } else {
                         SlintContextType::DeletedFile
@@ -584,9 +585,14 @@ impl WorkerImpl {
             diff_range: _,
             codeline: _,
             codeline_number: old_line,
+            needs_reanchor,
         } = old_context
         {
-            let old_file_id = review.file_diffs.file_id_map.get(&old_file.to_string_lossy().to_string()).cloned();
+            let old_file_id = if !needs_reanchor {
+                review.file_diffs.file_id_map.get(&old_file.to_string_lossy().to_string()).cloned()
+            } else {
+                None
+            };
             if let Some(old_file_id) = old_file_id {
                 let file_diff = review
                     .file_diffs
@@ -639,14 +645,16 @@ impl WorkerImpl {
             if let NoteContextStore::FileCodeLine {
                 file: old_file,
                 codeline_number: old_line,
+                needs_reanchor,
                 ..
             } = old_context
             {
-                if let Some(old_file_id) = review
-                    .file_diffs
-                    .file_id_map
-                    .get(&old_file.to_string_lossy().to_string())
-                    .map(|id| id.as_usize())
+                if !needs_reanchor
+                    && let Some(old_file_id) = review
+                        .file_diffs
+                        .file_id_map
+                        .get(&old_file.to_string_lossy().to_string())
+                        .map(|id| id.as_usize())
                 {
                     self.ui_updater
                         .remove_note_line_reference(repository_id.as_usize(), review_id.as_usize(), old_file_id, *old_line as usize);
@@ -687,13 +695,16 @@ impl WorkerImpl {
             }
             NoteChangeType::Context(new_context) => {
                 let old_file_diff_id = match &old_context {
-                    NoteContextStore::File(file) => review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string()),
+                    NoteContextStore::File { file, needs_reanchor } if !*needs_reanchor => {
+                        review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string())
+                    }
                     NoteContextStore::FileCodeLine {
                         file,
                         diff_range: _,
                         codeline: _,
                         codeline_number: _,
-                    } => review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string()),
+                        needs_reanchor,
+                    } if !*needs_reanchor => review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string()),
                     _ => None,
                 };
                 let new_file_diff_id = match &new_context {
@@ -720,13 +731,17 @@ impl WorkerImpl {
 
                 let new_store_context = match new_context {
                     NoteContext::General => repository_storage::NoteContextStore::General,
-                    NoteContext::File(file) => repository_storage::NoteContextStore::File(PathBuf::from(&file)),
+                    NoteContext::File(file) => repository_storage::NoteContextStore::File {
+                        file: PathBuf::from(&file),
+                        needs_reanchor: false,
+                    },
                     NoteContext::Text(text) => repository_storage::NoteContextStore::Text(text),
                     NoteContext::FileCodeLine { line_content, line_number, .. } => repository_storage::NoteContextStore::FileCodeLine {
                         file: resolved_file_path,
                         diff_range,
                         codeline: line_content,
                         codeline_number: line_number,
+                        needs_reanchor: false,
                     },
                 };
 
@@ -792,6 +807,10 @@ impl WorkerImpl {
             .unwrap_or_else(|| panic!("[BUG] Could not find {} ({})", review_id, repository_id));
 
         let update_result = review.file_diffs.update_file_diffs(new_files);
+
+        println!("noteids {}", update_result.orphan_note_ids.len());
+        review.notes.invalidate_file_context(&update_result.orphan_note_ids);
+
         review.set_diff_range(diff_range);
 
         let opt_new_active_file_diff = review.file_diffs.get(&active_file_diff_id);
@@ -806,10 +825,10 @@ impl WorkerImpl {
             })
             .collect::<Vec<_>>();
 
-        if !update_result.orphan_note_ids.is_empty() {
-            self.ui_updater
-                .update_notes_with_deleted_file_context(repository_id.as_usize(), review_id.as_usize(), update_result.orphan_note_ids);
-        }
+        // if !update_result.orphan_note_ids.is_empty() {
+        //     self.ui_updater
+        //         .update_notes_with_deleted_file_context(repository_id.as_usize(), review_id.as_usize(), update_result.orphan_note_ids);
+        // }
 
         self.ui_updater.update_file_diffs(
             repository_id.as_usize(),
@@ -852,8 +871,8 @@ impl WorkerImpl {
         }
 
         match store.context {
-            NoteContextStore::File(file) => {
-                if let Some(file_diff_id) = review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string()) {
+            NoteContextStore::File { file, needs_reanchor } => {
+                if !needs_reanchor && let Some(file_diff_id) = review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string()) {
                     self.ui_updater
                         .remove_note_reference(repository_id.as_usize(), review_id.as_usize(), note_id.as_usize(), file_diff_id.as_usize());
                 }
@@ -863,8 +882,9 @@ impl WorkerImpl {
                 diff_range: _,
                 codeline: _,
                 codeline_number,
+                needs_reanchor,
             } => {
-                if let Some(file_diff_id) = review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string()).cloned() {
+                if !needs_reanchor && let Some(file_diff_id) = review.file_diffs.file_id_map.get(&file.to_string_lossy().to_string()).cloned() {
                     match review.file_diffs.remove_file_line_note(&file_diff_id, &codeline_number) {
                         Some(removed_note_id) => {
                             if removed_note_id != note_id {
@@ -960,7 +980,10 @@ impl WorkerImpl {
 
         let context_store = match &context {
             NoteContext::General => repository_storage::NoteContextStore::General,
-            NoteContext::File(file) => repository_storage::NoteContextStore::File(PathBuf::from(file)),
+            NoteContext::File(file) => repository_storage::NoteContextStore::File {
+                file: PathBuf::from(file),
+                needs_reanchor: opt_file_diff_id.is_none(),
+            },
             NoteContext::Text(text) => repository_storage::NoteContextStore::Text(text.to_owned()),
             NoteContext::FileCodeLine {
                 file: _,
@@ -971,6 +994,7 @@ impl WorkerImpl {
                 diff_range: review.diff_range().to_owned(),
                 codeline: line_content.to_owned(),
                 codeline_number: *line_number,
+                needs_reanchor: opt_file_diff_id.is_none(),
             },
         };
 

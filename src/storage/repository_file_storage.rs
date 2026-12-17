@@ -282,7 +282,8 @@ fn extract_simple_value(text: &str) -> StorageResult<bool> {
         .split_once(":")
         .map(|(_, right)| right)
         .ok_or(StorageError::Deserialize("Could not parse context!".to_string()))?;
-    Ok(text_bool.parse::<bool>()?)
+    eprintln!("text bool {}", text_bool);
+    Ok(text_bool.trim().parse::<bool>()?)
 }
 
 fn extract_backtick_value(text: &str) -> StorageResult<&str> {
@@ -562,7 +563,10 @@ file_name = "foo.md"
         create_review(path.to_path_buf(), "review_helper", "cool_feature", cool_feature_contents, Vec::new())?;
 
         let notes = vec![NoteStore {
-            context: NoteContextStore::File(PathBuf::from("foo/bar.cpp")),
+            context: NoteContextStore::File {
+                file: PathBuf::from("foo/bar.cpp"),
+                needs_reanchor: false,
+            },
             is_done: true,
             text: "fix bug".to_string(),
         }];
@@ -739,7 +743,10 @@ file_name = "foo.md"
         assert_eq!(
             review.notes[0],
             NoteStore {
-                context: NoteContextStore::File(PathBuf::from("foo/bar.cpp")),
+                context: NoteContextStore::File {
+                    file: PathBuf::from("foo/bar.cpp"),
+                    needs_reanchor: false,
+                },
                 is_done: true,
                 text: "fix bug".to_string(),
             }
@@ -783,7 +790,10 @@ file_name = "foo.md"
                 is_reviewed: true,
             }],
             notes: vec![NoteStore {
-                context: NoteContextStore::File(PathBuf::from("/foo/bar.txt")),
+                context: NoteContextStore::File {
+                    file: PathBuf::from("/foo/bar.txt"),
+                    needs_reanchor: false,
+                },
                 text: "Fix bug".to_string(),
                 is_done: true,
             }],
@@ -858,6 +868,42 @@ file_name = "foo.md"
 
         assert!(new_review_names.contains(&new_review_name));
         assert!(!new_review_names.contains(&old_review_name));
+
+        Ok(())
+    }
+    #[test]
+    #[serial]
+    fn test_needs_reanchor() -> anyhow::Result<()> {
+        struct Context(PathBuf);
+        impl Drop for Context {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let context = Context(create_test_dir());
+
+        fs::create_dir_all(&context.0)?;
+
+        let notes = vec![NoteStore {
+            context: NoteContextStore::File {
+                file: PathBuf::from("src/foo.rs"),
+                needs_reanchor: true,
+            },
+            is_done: true,
+            text: "foo bar".to_string(),
+        }];
+
+        let note_path = context.0.join("notes.md");
+        let note_refs: Vec<&NoteStore> = notes.iter().collect();
+
+        println!("path {:?}", note_path);
+
+        save_notes(&note_refs, note_path.clone())?;
+
+        let loaded_notes = load_notes(note_path.clone())?;
+
+        assert_eq!(notes, loaded_notes);
 
         Ok(())
     }
